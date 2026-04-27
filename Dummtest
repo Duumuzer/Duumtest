@@ -1,0 +1,462 @@
+--// Fly UI Bonita para Roblox Studio
+--// Coloque este LocalScript em: StarterPlayer > StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+local rootPart = character:WaitForChild("HumanoidRootPart")
+local camera = workspace.CurrentCamera
+
+-- Recarrega referências ao renascer
+local function setupCharacter(char)
+	character = char
+	humanoid = character:WaitForChild("Humanoid")
+	rootPart = character:WaitForChild("HumanoidRootPart")
+end
+
+player.CharacterAdded:Connect(setupCharacter)
+
+-- Config
+local flying = false
+local flySpeed = 5
+local minSpeed = 10
+local maxSpeed = 200
+local speedStep = 10
+
+local moveKeys = {
+	W = false,
+	A = false,
+	S = false,
+	D = false,
+	Space = false,
+	Ctrl = false
+}
+
+local bodyVelocity
+local bodyGyro
+local flyConnection
+
+--========================
+-- UI
+--========================
+local gui = Instance.new("ScreenGui")
+gui.Name = "FlyInterface"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 320, 0, 210)
+mainFrame.Position = UDim2.new(0.5, -160, 0.5, -105)
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = gui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 18)
+mainCorner.Parent = mainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(100, 170, 255)
+mainStroke.Thickness = 1.5
+mainStroke.Transparency = 0.15
+mainStroke.Parent = mainFrame
+
+local gradient = Instance.new("UIGradient")
+gradient.Color = ColorSequence.new{
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 28, 40)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(18, 18, 26))
+}
+gradient.Rotation = 90
+gradient.Parent = mainFrame
+
+local shadow = Instance.new("ImageLabel")
+shadow.Name = "Shadow"
+shadow.AnchorPoint = Vector2.new(0.5, 0.5)
+shadow.Position = UDim2.new(0.5, 0, 0.5, 6)
+shadow.Size = UDim2.new(1, 30, 1, 30)
+shadow.BackgroundTransparency = 1
+shadow.Image = "rbxassetid://1316045217"
+shadow.ImageTransparency = 0.45
+shadow.ScaleType = Enum.ScaleType.Slice
+shadow.SliceCenter = Rect.new(10, 10, 118, 118)
+shadow.ZIndex = 0
+shadow.Parent = mainFrame
+
+mainFrame.ZIndex = 1
+
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 46)
+titleBar.BackgroundTransparency = 1
+titleBar.Parent = mainFrame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -20, 1, 0)
+title.Position = UDim2.new(0, 16, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "✦ Fly Controller"
+title.TextColor3 = Color3.fromRGB(240, 245, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 20
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = titleBar
+
+local subtitle = Instance.new("TextLabel")
+subtitle.Size = UDim2.new(1, -20, 0, 20)
+subtitle.Position = UDim2.new(0, 16, 0, 28)
+subtitle.BackgroundTransparency = 1
+subtitle.Text = "Voo com controle de velocidade"
+subtitle.TextColor3 = Color3.fromRGB(150, 170, 200)
+subtitle.Font = Enum.Font.Gotham
+subtitle.TextSize = 11
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.Parent = titleBar
+
+local toggleButton = Instance.new("TextButton")
+toggleButton.Size = UDim2.new(1, -32, 0, 46)
+toggleButton.Position = UDim2.new(0, 16, 0, 62)
+toggleButton.BackgroundColor3 = Color3.fromRGB(40, 120, 255)
+toggleButton.BorderSizePixel = 0
+toggleButton.Text = "ATIVAR FLY"
+toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleButton.Font = Enum.Font.GothamBold
+toggleButton.TextSize = 16
+toggleButton.AutoButtonColor = false
+toggleButton.Parent = mainFrame
+
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(0, 14)
+toggleCorner.Parent = toggleButton
+
+local toggleStroke = Instance.new("UIStroke")
+toggleStroke.Color = Color3.fromRGB(120, 180, 255)
+toggleStroke.Transparency = 0.2
+toggleStroke.Parent = toggleButton
+
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Size = UDim2.new(1, -32, 0, 26)
+speedLabel.Position = UDim2.new(0, 16, 0, 122)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Text = "Velocidade: " .. flySpeed
+speedLabel.TextColor3 = Color3.fromRGB(235, 240, 255)
+speedLabel.Font = Enum.Font.GothamSemibold
+speedLabel.TextSize = 16
+speedLabel.TextXAlignment = Enum.TextXAlignment.Left
+speedLabel.Parent = mainFrame
+
+local controlsInfo = Instance.new("TextLabel")
+controlsInfo.Size = UDim2.new(1, -32, 0, 36)
+controlsInfo.Position = UDim2.new(0, 16, 1, -46)
+controlsInfo.BackgroundTransparency = 1
+controlsInfo.Text = "WASD mover   |   Espaço subir   |   Ctrl descer"
+controlsInfo.TextColor3 = Color3.fromRGB(150, 170, 200)
+controlsInfo.Font = Enum.Font.Gotham
+controlsInfo.TextSize = 11
+controlsInfo.TextWrapped = true
+controlsInfo.Parent = mainFrame
+
+local speedFrame = Instance.new("Frame")
+speedFrame.Size = UDim2.new(1, -32, 0, 42)
+speedFrame.Position = UDim2.new(0, 16, 0, 150)
+speedFrame.BackgroundTransparency = 1
+speedFrame.Parent = mainFrame
+
+local minusButton = Instance.new("TextButton")
+minusButton.Size = UDim2.new(0, 48, 1, 0)
+minusButton.Position = UDim2.new(0, 0, 0, 0)
+minusButton.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+minusButton.Text = "−"
+minusButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+minusButton.Font = Enum.Font.GothamBold
+minusButton.TextSize = 26
+minusButton.BorderSizePixel = 0
+minusButton.AutoButtonColor = false
+minusButton.Parent = speedFrame
+
+local minusCorner = Instance.new("UICorner")
+minusCorner.CornerRadius = UDim.new(0, 12)
+minusCorner.Parent = minusButton
+
+local plusButton = Instance.new("TextButton")
+plusButton.Size = UDim2.new(0, 48, 1, 0)
+plusButton.Position = UDim2.new(1, -48, 0, 0)
+plusButton.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+plusButton.Text = "+"
+plusButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+plusButton.Font = Enum.Font.GothamBold
+plusButton.TextSize = 24
+plusButton.BorderSizePixel = 0
+plusButton.AutoButtonColor = false
+plusButton.Parent = speedFrame
+
+local plusCorner = Instance.new("UICorner")
+plusCorner.CornerRadius = UDim.new(0, 12)
+plusCorner.Parent = plusButton
+
+local speedValueBox = Instance.new("TextBox")
+speedValueBox.Size = UDim2.new(1, -108, 1, 0)
+speedValueBox.Position = UDim2.new(0, 54, 0, 0)
+speedValueBox.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
+speedValueBox.Text = tostring(flySpeed)
+speedValueBox.PlaceholderText = "Velocidade"
+speedValueBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+speedValueBox.Font = Enum.Font.GothamSemibold
+speedValueBox.TextSize = 16
+speedValueBox.ClearTextOnFocus = false
+speedValueBox.BorderSizePixel = 0
+speedValueBox.Parent = speedFrame
+
+local speedBoxCorner = Instance.new("UICorner")
+speedBoxCorner.CornerRadius = UDim.new(0, 12)
+speedBoxCorner.Parent = speedValueBox
+
+--========================
+-- Drag da janela
+--========================
+local dragging = false
+local dragStart
+local startPos
+
+titleBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = true
+		dragStart = input.Position
+		startPos = mainFrame.Position
+	end
+end)
+
+titleBar.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = false
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+		local delta = input.Position - dragStart
+		mainFrame.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+--========================
+-- Funções UI
+--========================
+local function tweenButton(button, color)
+	TweenService:Create(button, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackgroundColor3 = color
+	}):Play()
+end
+
+local function updateSpeedUI()
+	speedLabel.Text = "Velocidade: " .. flySpeed
+	speedValueBox.Text = tostring(flySpeed)
+end
+
+local function setFlyButtonState(state)
+	if state then
+		toggleButton.Text = "DESATIVAR FLY"
+		tweenButton(toggleButton, Color3.fromRGB(255, 85, 85))
+	else
+		toggleButton.Text = "ATIVAR FLY"
+		tweenButton(toggleButton, Color3.fromRGB(40, 120, 255))
+	end
+end
+
+--========================
+-- Sistema de voo
+--========================
+local function getMovementDirection()
+	local direction = Vector3.zero
+
+	if moveKeys.W then
+		direction += camera.CFrame.LookVector
+	end
+	if moveKeys.S then
+		direction -= camera.CFrame.LookVector
+	end
+	if moveKeys.A then
+		direction -= camera.CFrame.RightVector
+	end
+	if moveKeys.D then
+		direction += camera.CFrame.RightVector
+	end
+	if moveKeys.Space then
+		direction += Vector3.new(0, 1, 0)
+	end
+	if moveKeys.Ctrl then
+		direction -= Vector3.new(0, 1, 0)
+	end
+
+	if direction.Magnitude > 0 then
+		return direction.Unit
+	end
+
+	return Vector3.zero
+end
+
+local function startFlying()
+	if flying then return end
+	flying = true
+
+	if humanoid then
+		humanoid.PlatformStand = true
+	end
+
+	bodyVelocity = Instance.new("BodyVelocity")
+	bodyVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+	bodyVelocity.Velocity = Vector3.zero
+	bodyVelocity.P = 1e5
+	bodyVelocity.Parent = rootPart
+
+	bodyGyro = Instance.new("BodyGyro")
+	bodyGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+	bodyGyro.P = 1e5
+	bodyGyro.CFrame = camera.CFrame
+	bodyGyro.Parent = rootPart
+
+	flyConnection = RunService.RenderStepped:Connect(function()
+		if not character or not character.Parent or not rootPart or not rootPart.Parent then
+			return
+		end
+
+		local direction = getMovementDirection()
+		bodyVelocity.Velocity = direction * flySpeed
+
+		local look = camera.CFrame.LookVector
+		bodyGyro.CFrame = CFrame.new(rootPart.Position, rootPart.Position + look)
+	end)
+
+	setFlyButtonState(true)
+end
+
+local function stopFlying()
+	if not flying then return end
+	flying = false
+
+	if flyConnection then
+		flyConnection:Disconnect()
+		flyConnection = nil
+	end
+
+	if bodyVelocity then
+		bodyVelocity:Destroy()
+		bodyVelocity = nil
+	end
+
+	if bodyGyro then
+		bodyGyro:Destroy()
+		bodyGyro = nil
+	end
+
+	if humanoid then
+		humanoid.PlatformStand = false
+	end
+
+	setFlyButtonState(false)
+end
+
+local function toggleFly()
+	if flying then
+		stopFlying()
+	else
+		startFlying()
+	end
+end
+
+--========================
+-- Controles
+--========================
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+
+	if input.KeyCode == Enum.KeyCode.W then moveKeys.W = true end
+	if input.KeyCode == Enum.KeyCode.A then moveKeys.A = true end
+	if input.KeyCode == Enum.KeyCode.S then moveKeys.S = true end
+	if input.KeyCode == Enum.KeyCode.D then moveKeys.D = true end
+	if input.KeyCode == Enum.KeyCode.Space then moveKeys.Space = true end
+	if input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
+		moveKeys.Ctrl = true
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.W then moveKeys.W = false end
+	if input.KeyCode == Enum.KeyCode.A then moveKeys.A = false end
+	if input.KeyCode == Enum.KeyCode.S then moveKeys.S = false end
+	if input.KeyCode == Enum.KeyCode.D then moveKeys.D = false end
+	if input.KeyCode == Enum.KeyCode.Space then moveKeys.Space = false end
+	if input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
+		moveKeys.Ctrl = false
+	end
+end)
+
+--========================
+-- Botões
+--========================
+toggleButton.MouseButton1Click:Connect(function()
+	toggleFly()
+end)
+
+plusButton.MouseButton1Click:Connect(function()
+	flySpeed = math.clamp(flySpeed + speedStep, minSpeed, maxSpeed)
+	updateSpeedUI()
+end)
+
+minusButton.MouseButton1Click:Connect(function()
+	flySpeed = math.clamp(flySpeed - speedStep, minSpeed, maxSpeed)
+	updateSpeedUI()
+end)
+
+speedValueBox.FocusLost:Connect(function()
+	local num = tonumber(speedValueBox.Text)
+	if num then
+		flySpeed = math.clamp(math.floor(num), minSpeed, maxSpeed)
+	else
+		speedValueBox.Text = tostring(flySpeed)
+	end
+	updateSpeedUI()
+end)
+
+-- Hover bonito
+local function hoverEffect(button, normalColor, hoverColor)
+	button.MouseEnter:Connect(function()
+		tweenButton(button, hoverColor)
+	end)
+	button.MouseLeave:Connect(function()
+		if button == toggleButton then
+			if flying then
+				tweenButton(button, Color3.fromRGB(255, 85, 85))
+			else
+				tweenButton(button, Color3.fromRGB(40, 120, 255))
+			end
+		else
+			tweenButton(button, normalColor)
+		end
+	end)
+end
+
+hoverEffect(toggleButton, Color3.fromRGB(40, 120, 255), Color3.fromRGB(70, 145, 255))
+hoverEffect(plusButton, Color3.fromRGB(45, 45, 58), Color3.fromRGB(60, 60, 78))
+hoverEffect(minusButton, Color3.fromRGB(45, 45, 58), Color3.fromRGB(60, 60, 78))
+
+-- Entrada inicial animada
+mainFrame.Size = UDim2.new(0, 0, 0, 0)
+mainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+
+TweenService:Create(mainFrame, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+	Size = UDim2.new(0, 320, 0, 210),
+	Position = UDim2.new(0.5, -160, 0.5, -105)
+}):Play()
+
+updateSpeedUI()
+setFlyButtonState(false)
